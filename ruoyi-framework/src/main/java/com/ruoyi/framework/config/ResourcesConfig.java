@@ -51,7 +51,9 @@ public class ResourcesConfig implements WebMvcConfigurer
     {
         CorsConfiguration config = new CorsConfiguration();
         // 设置访问源地址
-        config.addAllowedOriginPattern("*");
+//        config.addAllowedOriginPattern("*");
+        config.addAllowedOriginPattern("http://172.16.16.53:81");
+        config.addAllowedOriginPattern("http://172.16.16.53:8081");
         // 设置访问源请求头
         config.addAllowedHeader("*");
         // 设置访问源请求方法
