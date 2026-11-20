@@ -61,13 +61,43 @@ public class SysPasswordService
 
         if (!matches(user, password))
         {
-            retryCount = retryCount + 1;
-            redisCache.setCacheObject(getCacheKey(username), retryCount, lockTime, TimeUnit.MINUTES);
+            // 密码不匹配，统一计入错误次数；达到阈值抛锁定异常
+            recordAndValidate(username);
             throw new UserPasswordNotMatchException();
         }
         else
         {
             clearLoginRecordCache(username);
+        }
+    }
+
+    /**
+     * 记录一次密码错误并检查是否触发锁定。
+     * <p>
+     * 与 {@link #validate(SysUser)} 共用同一个 Redis 计数键
+     * {@code pwd_err_cnt:{username}}，使「验证码错误」「密码长度不符」「密码不匹配」
+     * 三种失败路径统一叠加计数，达到 {@code maxRetryCount} 次后抛出
+     * {@link UserPasswordRetryLimitExceedException} 锁定该账号。
+     *
+     * @param username 登录用户名（缓存键主体，不区分大小写）
+     */
+    public void recordAndValidate(String username)
+    {
+        Integer retryCount = redisCache.getCacheObject(getCacheKey(username));
+        if (retryCount == null)
+        {
+            retryCount = 0;
+        }
+        // 已处于锁定状态：直接抛锁，不再累加计数，保证锁定后反馈一致
+        if (retryCount >= Integer.valueOf(maxRetryCount).intValue())
+        {
+            throw new UserPasswordRetryLimitExceedException(maxRetryCount, lockTime);
+        }
+        retryCount = retryCount + 1;
+        redisCache.setCacheObject(getCacheKey(username), retryCount, lockTime, TimeUnit.MINUTES);
+        if (retryCount >= Integer.valueOf(maxRetryCount).intValue())
+        {
+            throw new UserPasswordRetryLimitExceedException(maxRetryCount, lockTime);
         }
     }
 

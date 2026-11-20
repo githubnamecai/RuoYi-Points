@@ -1,6 +1,7 @@
 package com.ruoyi.web.controller.common;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -8,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import com.ruoyi.common.config.RuoYiConfig;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.utils.file.FileUploadUtils;
 import com.ruoyi.common.utils.file.FileUtils;
@@ -71,20 +74,34 @@ public class CommonController
     /**
      * 通用上传请求（单个）
      */
+    @PreAuthorize("@ss.hasPermi('common:upload')")
     @PostMapping("/upload")
     public AjaxResult uploadFile(MultipartFile file) throws Exception
     {
         try
         {
+            // 扩展名白名单校验：仅允许白名单内的文件类型，禁止上传可执行/脚本类文件
+            String fileName = file.getOriginalFilename();
+            String[] allowedExtension = { "jpg", "jpeg", "png", "gif", "bmp", "doc", "docx", "xls", "xlsx", "ppt",
+                    "pptx", "txt", "pdf" };
+            if (StringUtils.isEmpty(fileName))
+            {
+                throw new ServiceException("文件名不能为空");
+            }
+            String ext = fileName.substring(fileName.lastIndexOf(".") + 1).toLowerCase();
+            if (!Arrays.asList(allowedExtension).contains(ext))
+            {
+                throw new ServiceException("不允许的文件类型");
+            }
             // 上传文件路径
             String filePath = RuoYiConfig.getUploadPath();
-            // 上传并返回新文件名称
-            String fileName = FileUploadUtils.upload(filePath, file);
-            String url = serverConfig.getUrl() + fileName;
+            // 上传并返回新文件名称（二次白名单校验）
+            String fileNameNew = FileUploadUtils.upload(filePath, file, allowedExtension, false);
+            String url = serverConfig.getUrl() + fileNameNew;
             AjaxResult ajax = AjaxResult.success();
             ajax.put("url", url);
-            ajax.put("fileName", fileName);
-            ajax.put("newFileName", FileUtils.getName(fileName));
+            ajax.put("fileName", fileNameNew);
+            ajax.put("newFileName", FileUtils.getName(fileNameNew));
             ajax.put("originalFilename", file.getOriginalFilename());
             return ajax;
         }
@@ -97,11 +114,15 @@ public class CommonController
     /**
      * 通用上传请求（多个）
      */
+    @PreAuthorize("@ss.hasPermi('common:upload')")
     @PostMapping("/uploads")
     public AjaxResult uploadFiles(List<MultipartFile> files) throws Exception
     {
         try
         {
+            // 扩展名白名单（与单文件上传一致）：禁止上传可执行/脚本类文件
+            String[] allowedExtension = { "jpg", "jpeg", "png", "gif", "bmp", "doc", "docx", "xls", "xlsx", "ppt",
+                    "pptx", "txt", "pdf" };
             // 上传文件路径
             String filePath = RuoYiConfig.getUploadPath();
             List<String> urls = new ArrayList<String>();
@@ -110,8 +131,18 @@ public class CommonController
             List<String> originalFilenames = new ArrayList<String>();
             for (MultipartFile file : files)
             {
-                // 上传并返回新文件名称
-                String fileName = FileUploadUtils.upload(filePath, file);
+                String originalFilename = file.getOriginalFilename();
+                if (StringUtils.isEmpty(originalFilename))
+                {
+                    throw new ServiceException("文件名不能为空");
+                }
+                String ext = originalFilename.substring(originalFilename.lastIndexOf(".") + 1).toLowerCase();
+                if (!Arrays.asList(allowedExtension).contains(ext))
+                {
+                    throw new ServiceException("不允许的文件类型");
+                }
+                // 上传并返回新文件名称（二次白名单校验）
+                String fileName = FileUploadUtils.upload(filePath, file, allowedExtension, false);
                 String url = serverConfig.getUrl() + fileName;
                 urls.add(url);
                 fileNames.add(fileName);

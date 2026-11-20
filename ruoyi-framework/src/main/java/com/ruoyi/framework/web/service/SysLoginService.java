@@ -51,6 +51,9 @@ public class SysLoginService
     @Autowired
     private ISysConfigService configService;
 
+    @Autowired
+    private SysPasswordService passwordService;
+
     /**
      * 登录验证
      * 
@@ -122,6 +125,11 @@ public class SysLoginService
             redisCache.deleteObject(verifyKey);
             if (!code.equalsIgnoreCase(captcha))
             {
+                // 验证码错误：与密码错误一并计数，防止验证码错误被绕过爆破
+                if (StringUtils.isNotEmpty(username))
+                {
+                    passwordService.recordAndValidate(username);
+                }
                 AsyncManager.me().execute(AsyncFactory.recordLogininfor(username, Constants.LOGIN_FAIL, MessageUtils.message("user.jcaptcha.error")));
                 throw new CaptchaException();
             }
@@ -145,6 +153,8 @@ public class SysLoginService
         if (password.length() < UserConstants.PASSWORD_MIN_LENGTH
                 || password.length() > UserConstants.PASSWORD_MAX_LENGTH)
         {
+            // 密码长度不符：与密码错误一并计数，防止绕过
+            passwordService.recordAndValidate(username);
             AsyncManager.me().execute(AsyncFactory.recordLogininfor(username, Constants.LOGIN_FAIL, MessageUtils.message("user.password.not.match")));
             throw new UserPasswordNotMatchException();
         }
